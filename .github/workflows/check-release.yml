@@ -86,9 +86,9 @@ jobs:
           fi
 
           builds=$(gh run list -R "$REPO" --workflow build.yml --branch main \
-            --limit 30 --json databaseId,displayTitle,status,conclusion,createdAt)
+            --limit 30 --json databaseId,displayTitle,status,conclusion,createdAt,updatedAt)
           publishes=$(gh run list -R "$REPO" --workflow publish.yml --branch main \
-            --limit 30 --json databaseId,displayTitle,status,conclusion,createdAt)
+            --limit 30 --json databaseId,displayTitle,status,conclusion,createdAt,updatedAt)
 
           if jq -e 'any(.[]; .status != "completed")' <<<"$builds" >/dev/null ||
              jq -e 'any(.[]; .status != "completed")' <<<"$publishes" >/dev/null; then
@@ -102,29 +102,32 @@ jobs:
           # Retry publishing existing successful artifacts instead of rebuilding.
           if [[ -n "$latest" ]]; then
             run_id=$(jq -r '.databaseId' <<<"$latest")
-            result=$(jq -r '.conclusion' <<<"$latest")
-            created=$(jq -r '.createdAt' <<<"$latest")
-            age=$(( $(date +%s) - $(date -d "$created" +%s) ))
+            updated=$(jq -r '.updatedAt' <<<"$latest")
+            age=$(( $(date +%s) - $(date -d "$updated" +%s) ))
 
-            if [[ "$result" == success ]]; then
-              artifacts=$(gh api "repos/$REPO/actions/runs/$run_id/artifacts?per_page=100")
-              if jq -e '
-                [.artifacts[] | select(.expired == false) | .name] |
-                (index("zen-browser-rpm-fc44") != null and index("zen-browser-rpm-fc45") != null)
-              ' <<<"$artifacts" >/dev/null; then
-                previous=$(jq -r --arg title "Publish build $run_id" \
-                  '[.[] | select(.displayTitle == $title)] | sort_by(.createdAt) | last | .createdAt // empty' <<<"$publishes")
-                if [[ -n "$previous" ]] &&
-                   (( $(date +%s) - $(date -d "$previous" +%s) < 21600 )); then
-                  echo "A publish was attempted recently; retry after six hours."
-                  exit 0
-                fi
-                gh workflow run publish.yml -R "$REPO" --ref main -f "run_id=$run_id"
-                echo "Requested publication of build $run_id."
+            # Even if the dispatch job failed, keep successful RPM builds.
+            artifacts=$(gh api "repos/$REPO/actions/runs/$run_id/artifacts?per_page=100")
+            jobs=$(gh api "repos/$REPO/actions/runs/$run_id/jobs?filter=latest&per_page=100")
+            if jq -e '
+              [.artifacts[] | select(.expired == false) | .name] |
+              (index("zen-browser-rpm-fc44") != null and index("zen-browser-rpm-fc45") != null)
+            ' <<<"$artifacts" >/dev/null &&
+              jq -e '
+                [.jobs[] | select(.conclusion == "success") | .name] |
+                (index("Build Fedora 44") != null and index("Build Fedora 45") != null)
+              ' <<<"$jobs" >/dev/null; then
+              previous=$(jq -r --arg title "Publish build $run_id" \
+                '[.[] | select(.displayTitle == $title)] | sort_by(.createdAt) | last | .updatedAt // empty' <<<"$publishes")
+              if [[ -n "$previous" ]] &&
+                 (( $(date +%s) - $(date -d "$previous" +%s) < 21600 )); then
+                echo "A publish was attempted recently; retry after six hours."
                 exit 0
               fi
+              gh workflow run publish.yml -R "$REPO" --ref main -f "run_id=$run_id"
+              echo "Requested publication of build $run_id."
+              exit 0
             elif (( age < 21600 )); then
-              echo "Previous build failed or was cancelled; retry after six hours."
+              echo "Previous build did not produce both RPMs; retry after six hours."
               exit 0
             fi
           fi

@@ -12,7 +12,7 @@ This is a small personal project, not an official Zen Browser repository.
 - [x] Build an RPM for Fedora 44 (x86_64).
 - [x] Manual RPM installation on Fedora (tested).
 - [x] Publish a public GitHub Pages repository with DNF metadata.
-- [x] Automatically trigger publishing when a build finishes; skip failed builds.
+- [x] Implement explicit publishing dispatch after both Fedora build jobs succeed (next build will verify the new trigger).
 - [x] Detect the latest upstream Zen release and automatically dispatch a build.
 - [x] Add hourly release checks and an authenticated webhook-compatible trigger.
 - [x] Compile and package Zen for Fedora 45 (x86_64).
@@ -24,7 +24,7 @@ This is a small personal project, not an official Zen Browser repository.
 - [ ] Verify an upgrade from an older Zen RPM to a new release using DNF.
 - [ ] Sign RPM packages and repository metadata with GPG.
 
-Zen `1.24.3b` is published for Fedora 44 and 45. Both [builds](https://github.com/misa-stack/rpm-build/actions/runs/45992914420) and [deployment with local and public DNF installation tests](https://github.com/misa-stack/rpm-build/actions/runs/46071623322) passed. Downloading from the repository was also confirmed on a real Fedora 45 system. The [latest release check](https://github.com/misa-stack/rpm-build/actions/runs/46096014206) confirmed both repositories were up to date. Automatic publishing was triggered by a successful build, but the successful deployment required a manual retry after fixing Pages artifact handling. The next upstream release will be the first full unattended upgrade test.
+Zen `1.24.3b` is published for Fedora 44 and 45. Both [builds](https://github.com/misa-stack/rpm-build/actions/runs/45992914420) and [deployment with local and public DNF installation tests](https://github.com/misa-stack/rpm-build/actions/runs/46071623322) passed. Downloading from the repository was also confirmed on a real Fedora 45 system. The [latest release check](https://github.com/misa-stack/rpm-build/actions/runs/46096014206) confirmed both repositories were up to date. Automatic publishing was triggered by a successful build, but the successful deployment required a manual retry after fixing Pages artifact handling. Zen `1.25b` has since been detected and both RPMs built successfully ([build](https://github.com/misa-stack/rpm-build/actions/runs/46328466393)), but the indirect `workflow_run` trigger did not start publishing. The build workflow now explicitly dispatches publication after both Fedora jobs pass. The release checker can also recover an unpublished build from its existing artifacts without recompiling. The new publishing path and upgrade remain to be verified.
 
 Packages are unsigned. This is intended for personal use; only install them if you trust the build and hosting environment.
 
@@ -79,10 +79,10 @@ The repository disables package and metadata signature verification only for Zen
 ## How it works
 
 1. [`check-release.yml`](.github/workflows/check-release.yml) checks Zen's official GitHub Releases API every hour at minute 17 UTC. It compares the latest release with the published version marker and checks both Fedora repository metadata files. It skips active builds and publishing runs, reuses successful build artifacts when available, and waits at least six hours before retrying a failed attempt for the same release.
-2. [`build.yml`](.github/workflows/build.yml) runs parallel Fedora 44 and 45 Docker builds on GitHub Actions.
+2. [`build.yml`](.github/workflows/build.yml) runs parallel Fedora 44 and 45 Docker builds on GitHub Actions. A dependent job checks that both RPM artifacts exist and explicitly dispatches publication on `main`.
 3. [`build.sh`](build.sh) downloads the selected upstream release and compiles it with Zen's Surfer tooling and Mozilla's mach build system.
 4. [`zen-browser.spec`](zen-browser.spec) packages the compiled browser into an RPM using `rpmbuild`. Each Fedora build uploads its own artifact.
-5. [`publish.yml`](.github/workflows/publish.yml) triggers after successful builds, validates the two RPMs, generates DNF metadata with `createrepo_c`, tests local installation, uploads a uniquely named Pages artifact for each run attempt, waits for its API visibility, deploys to GitHub Pages and tests public installation. The site includes `version.txt` containing the published upstream tag.
+5. [`publish.yml`](.github/workflows/publish.yml) is dispatched by the build workflow after both Fedora jobs succeed (or by the release checker or a manual retry), validates the two RPMs, generates DNF metadata with `createrepo_c`, tests local installation, uploads a uniquely named Pages artifact for each run attempt, waits for its API visibility, deploys to GitHub Pages and tests public installation. The site includes `version.txt` containing the published upstream tag.
 
 ```text
 Official Zen releases
@@ -117,13 +117,13 @@ gh workflow run check-release.yml --repo misa-stack/rpm-build
 Build an explicit Zen version:
 
 ```bash
-gh workflow run build.yml --repo misa-stack/rpm-build -f version=1.24.3b
+gh workflow run build.yml --repo misa-stack/rpm-build -f version=1.25b
 ```
 
 Retry publishing an existing successful build without recompiling:
 
 ```bash
-gh workflow run publish.yml --repo misa-stack/rpm-build -f run_id=45992914420
+gh workflow run publish.yml --repo misa-stack/rpm-build -f run_id=46328466393
 ```
 
 Use the appropriate successful build run ID; build artifacts expire after 30 days.

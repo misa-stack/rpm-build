@@ -1,5 +1,5 @@
 name: Publish Zen RPM repository
-run-name: Publish build ${{ inputs.run_id || github.event.workflow_run.id }}
+run-name: Publish build ${{ inputs.run_id }}
 
 on:
   workflow_dispatch:
@@ -8,10 +8,6 @@ on:
         description: Successful build run ID containing Fedora 44 and 45 RPMs
         required: true
         type: string
-  workflow_run:
-    workflows: ["Build Zen Browser RPM"]
-    types: [completed]
-    branches: [main]
 
 permissions:
   actions: read
@@ -25,7 +21,6 @@ concurrency:
 
 jobs:
   publish:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'push') && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
@@ -35,7 +30,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: zen-browser-rpm-fc44
-          run-id: ${{ inputs.run_id || github.event.workflow_run.id }}
+          run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
           path: site/44/x86_64
 
@@ -43,7 +38,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: zen-browser-rpm-fc45
-          run-id: ${{ inputs.run_id || github.event.workflow_run.id }}
+          run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
           path: site/45/x86_64
 

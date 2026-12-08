@@ -106,12 +106,31 @@ npm run surfer -- ci \
     --brand release \
     --display-version "$VERSION"
 
-# Download Firefox and apply Zen modifications
-npm run download
-npm run import
+# Zen 1.25.1b's tagged patches fail to apply to Firefox 161.0.1.
+# Use the official release's already-patched SOURCE archive for this version.
+# The browser is still compiled locally; no upstream binaries are repackaged.
+if [[ "$VERSION" == "1.25.1b" ]]; then
+    source_archive="$HOME/zen.source.tar.zst"
+    curl --proto '=https' --tlsv1.2 --fail --show-error --location \
+        --retry 3 --retry-delay 5 \
+        "https://github.com/zen-browser/desktop/releases/download/$VERSION/zen.source.tar.zst" \
+        -o "$source_archive"
+    mkdir -p engine
+    tar --zstd -xf "$source_archive" -C engine
+    rm "$source_archive"
+    test -f engine/mach
+    test -f engine/browser/base/content/browser-fullScreenAndPointerLock.js
 
-# Prepare localization files
-bash scripts/download-language-packs.sh
+    # Upstream source archives omit .git. Recreate a local checkout for Mach
+    # and Surfer, which normally initialize one during the download step.
+    git -C engine init -b zen_browser
+    git -C engine add -A
+    git -C engine commit -qm "Import official Zen $VERSION source"
+else
+    npm run download
+    npm run import
+    bash scripts/download-language-packs.sh
+fi
 
 # Bootstrap Mozilla's compiler and build tools
 (

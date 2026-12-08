@@ -10,6 +10,9 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/check-release.yml'
+      - '.github/workflows/build.yml'
+      - 'build.sh'
+      - 'zen-browser.spec'
 
 permissions:
   contents: read
@@ -126,7 +129,7 @@ jobs:
               gh workflow run publish.yml -R "$REPO" --ref main -f "run_id=$run_id"
               echo "Requested publication of build $run_id."
               exit 0
-            elif (( age < 21600 )); then
+            elif [[ "$GITHUB_EVENT_NAME" == schedule ]] && (( age < 21600 )); then
               echo "Previous build did not produce both RPMs; retry after six hours."
               exit 0
             fi

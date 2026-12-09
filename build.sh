@@ -156,7 +156,30 @@ if [[ -x "$HOME/.mozbuild/clang/bin/llvm-config" ]]; then
 fi
 export ZEN_RELEASE=1
 
-npm run build -- --jobs 4 
+# The official source archive already contains Zen's patches, but it does not
+# include Surfer's local patch-count bookkeeping. Avoid the interactive prompt
+# only for the archive-based build; keep normal validation for all other tags.
+if [[ "$VERSION" == "1.25.1b" ]]; then
+    npm run build -- --jobs 4 --skip-patch-check
+else
+    npm run build -- --jobs 4
+fi
+
+# Surfer can exit successfully without compiling (e.g. a dismissed prompt).
+# Never continue to packaging unless the actual build outputs exist.
+shopt -s nullglob
+build_configs=(engine/obj-*/config.status)
+if [[ "${#build_configs[@]}" -ne 1 ]]; then
+    echo "Expected exactly one configured build directory after compilation" >&2
+    exit 1
+fi
+build_dir="${build_configs[0]%/config.status}"
+if [[ ! -x "$build_dir/dist/bin/zen" ]]; then
+    echo "Zen executable is missing after compilation: $build_dir/dist/bin/zen" >&2
+    exit 1
+fi
+shopt -u nullglob
+
 npm run package
 
 # Prepare RPM source files
